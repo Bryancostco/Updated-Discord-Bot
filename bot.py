@@ -7,6 +7,7 @@ from collections import deque              #imports queues for queue list
 from disnake.errors import ClientException
 import asyncio
 import yt_dlp                              #used to extract url for songs
+import subprocess                          #runs the yt_dlp command that streams audio into ffmpeg
  
 import constants
 
@@ -15,16 +16,25 @@ load_dotenv()                              #loads .env files
 TOKEN =os.getenv("DISCORD_TOKEN")
 FFMPEG_BEFORE = "-reconnect 1 -reconnect_streamed 1 -reconnect_delay_max 5"
 FFMPEG_OPTIONS = "-vn"
-ytdl_opts = {
-    "format": "bestaudio[ext=m4a]/bestaudio/best",
-    "quiet": True,
-    "noplaylist": True,
-    "extractor_args": {
-        "youtube": {
-            "player_client": ["android", "web"]
-        }
-    },
-}
+
+def open_ytdlp_stream(page_url: str) -> subprocess.Popen:  # starts yt_dlp downloading the song and writing the audio to a pipe
+    return subprocess.Popen(                                  # launch yt_dlp as its own process
+        ["yt-dlp",                                            # the yt_dlp command line tool installed by pip
+         "--format", "bestaudio/best",                        # same format choice as the extractor uses
+         "--no-playlist",                                     # only the one video
+         "--quiet", "--no-warnings",                          # keep normal chatter out of the logs, real errors still print
+         "--output", "-",                                     # write the audio to stdout instead of a file
+         page_url],                                           # the youtube page for the song
+        stdout=subprocess.PIPE,                               # we read the audio from here and hand it to ffmpeg
+    )                                                         # stderr is inherited, so yt_dlp errors show up in docker logs
+
+
+ytdl_opts = {                                   # options handed to the yt_dlp downloader
+    "format": "bestaudio/best",                 # take the best audio stream, else the best combined stream
+    "quiet": True,                              # keep console output short (set False while debugging)
+    "noplaylist": True,                         # only grab a single video, never a whole playlist
+    "default_search": "ytsearch",               # treat plain text like "thinkin about you" as a YouTube search
+}                                               # no player_client override, so yt_dlp chooses working clients
  
 ytdl = yt_dlp.YoutubeDL(ytdl_opts)
  
@@ -34,7 +44,7 @@ intents = discord.Intents.default()        #tell Discord what “event categorie
 intents.message_content = True             #allows message reads
 intents.voice_states = True
  
-bot = commands.Bot(command_prefix="!", intents = intents, help_command=None)  # ! is used for commands , and message intents are default
+bot = commands.Bot(command_prefix="!", intents = intents, case_insensitive=True, help_command=None)  # ! is used for commands , and message intents are default
 queues = {}
 now_playing = {}                           # guild_id -> the song currently playing (used for looping)
 loop_flags = {}                             # guild_id -> True/False, is current song on repeat
@@ -61,7 +71,8 @@ def extract_audio_info(query: str) -> dict:
     # Return only what we actually need
     return {
         "title": info.get("title", "Unknown title"),  # for chat messages
-        "url": info["url"]                             # direct audio stream (FFmpeg uses this)
+        "url": info["url"],                            # direct audio stream (FFmpeg uses this)
+        "page_url": info.get("webpage_url") or info.get("original_url"),  # youtube page link, yt_dlp streams from this
     }
  
  
@@ -127,7 +138,7 @@ async def dababy(ctx:commands.Context):
     await ctx.send("LETS GOO")
  
 @bot.command()
-async def Ari(ctx: commands.Context):
+async def ari(ctx: commands.Context):
     await ctx.send("this bot was promised to me 3000 years ago ")
  
  
@@ -285,13 +296,18 @@ async def play_next(ctx):
 
     try:
         info = await extract_audio_info_async(query)
-        stream_url = info["url"]
+        page_url = info["page_url"] or info["url"]      # youtube page link for yt_dlp to stream from
         title = info.get("title", query)
     except Exception as e:
         await ctx.send(f"didnt work: {e}")
         return
  
+    ytdlp_process = open_ytdlp_stream(page_url)  # yt_dlp handles youtube's headers and challenges itself
+
     def after_playing(error):
+        if ytdlp_process.poll() is None:          # yt_dlp is still running (song was skipped or stopped early)
+            ytdlp_process.kill()                  # stop it so it does not keep downloading
+        ytdlp_process.wait()                      # reap the process so it does not linger as a zombie
         if error:
             asyncio.run_coroutine_threadsafe(
                 ctx.send(f"Playback error: {error}"),
@@ -300,8 +316,8 @@ async def play_next(ctx):
         asyncio.run_coroutine_threadsafe(play_next(ctx), ctx.bot.loop)
  
     source = discord.FFmpegPCMAudio(
-        stream_url,
-        before_options=FFMPEG_BEFORE,
+        ytdlp_process.stdout,                     # read audio straight from yt_dlp's output
+        pipe=True,                                # tell disnake the source is a stream, not a link
         options=FFMPEG_OPTIONS
     )
  
