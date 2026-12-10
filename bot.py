@@ -9,6 +9,8 @@ import asyncio
 import yt_dlp                              #used to extract url for songs
 import subprocess                          #runs the yt_dlp command that streams audio into ffmpeg
  
+import constants
+
 load_dotenv()                              #loads .env files
  
 TOKEN =os.getenv("DISCORD_TOKEN")
@@ -42,7 +44,7 @@ intents = discord.Intents.default()        #tell Discord what “event categorie
 intents.message_content = True             #allows message reads
 intents.voice_states = True
  
-bot = commands.Bot(command_prefix="!", intents = intents, case_insensitive=True)  # ! is used for commands , and message intents are default
+bot = commands.Bot(command_prefix="!", intents = intents, case_insensitive=True, help_command=None)  # ! is used for commands , and message intents are default
 queues = {}
 now_playing = {}                           # guild_id -> the song currently playing (used for looping)
 loop_flags = {}                             # guild_id -> True/False, is current song on repeat
@@ -376,6 +378,13 @@ async def resume(ctx):
     
     await ctx.send("Nothing to resume.")
  
+
+async def help(ctx):
+    help_message = (
+        "Here are the available commands:\n"
+        + "\n".join(f"{cmd}: {desc}" for cmd, desc in constants.HELP_COMMANDS.items())
+    )
+    await ctx.send(help_message)
  
  
  
