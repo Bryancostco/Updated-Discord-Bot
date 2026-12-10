@@ -7,12 +7,23 @@ from collections import deque              #imports queues for queue list
 from disnake.errors import ClientException
 import asyncio
 import yt_dlp                              #used to extract url for songs
+import shlex                               #safely quotes the headers string we pass to ffmpeg
  
 load_dotenv()                              #loads .env files
  
 TOKEN =os.getenv("DISCORD_TOKEN")
 FFMPEG_BEFORE = "-reconnect 1 -reconnect_streamed 1 -reconnect_delay_max 5"
 FFMPEG_OPTIONS = "-vn"
+
+def build_ffmpeg_before_options(http_headers: dict) -> str:   # builds ffmpeg input options that include yt_dlp's headers
+    if not http_headers:                                     # nothing to forward
+        return FFMPEG_BEFORE                                 # fall back to the plain reconnect options
+    header_lines = "".join(                                  # ffmpeg wants every header as "Name: value" ending in CRLF
+        f"{header_name}: {header_value}\r\n"                 # one line per header
+        for header_name, header_value in http_headers.items()  # loop over every header yt_dlp used
+    )                                                        # end of the joined header block
+    return f"{FFMPEG_BEFORE} -headers {shlex.quote(header_lines)}"  # quote it so spaces and symbols survive argument splitting
+
 ytdl_opts = {                                   # options handed to the yt_dlp downloader
     "format": "bestaudio/best",                 # take the best audio stream, else the best combined stream
     "quiet": True,                              # keep console output short (set False while debugging)
@@ -55,7 +66,8 @@ def extract_audio_info(query: str) -> dict:
     # Return only what we actually need
     return {
         "title": info.get("title", "Unknown title"),  # for chat messages
-        "url": info["url"]                             # direct audio stream (FFmpeg uses this)
+        "url": info["url"],                            # direct audio stream (FFmpeg uses this)
+        "http_headers": info.get("http_headers", {}),  # headers youtube expects (user agent etc), ffmpeg must send the same ones
     }
  
  
@@ -280,6 +292,7 @@ async def play_next(ctx):
     try:
         info = await extract_audio_info_async(query)
         stream_url = info["url"]
+        stream_headers = info.get("http_headers", {})   # headers ffmpeg needs so youtube does not answer 403
         title = info.get("title", query)
     except Exception as e:
         await ctx.send(f"didnt work: {e}")
@@ -295,7 +308,7 @@ async def play_next(ctx):
  
     source = discord.FFmpegPCMAudio(
         stream_url,
-        before_options=FFMPEG_BEFORE,
+        before_options=build_ffmpeg_before_options(stream_headers),  # reconnect options plus the youtube headers
         options=FFMPEG_OPTIONS
     )
  
