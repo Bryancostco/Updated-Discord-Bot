@@ -34,7 +34,7 @@ intents = discord.Intents.default()        #tell Discord what “event categorie
 intents.message_content = True             #allows message reads
 intents.voice_states = True
  
-bot = commands.Bot(command_prefix="!", intents = intents)  # ! is used for commands , and message intents are default
+bot = commands.Bot(command_prefix="!", intents = intents, help_command=None)  # ! is used for commands , and message intents are default
 queues = {}
 now_playing = {}                           # guild_id -> the song currently playing (used for looping)
 loop_flags = {}                             # guild_id -> True/False, is current song on repeat
