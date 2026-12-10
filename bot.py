@@ -8,6 +8,8 @@ from disnake.errors import ClientException
 import asyncio
 import yt_dlp                              #used to extract url for songs
  
+import constants
+
 load_dotenv()                              #loads .env files
  
 TOKEN =os.getenv("DISCORD_TOKEN")
@@ -360,6 +362,13 @@ async def resume(ctx):
     
     await ctx.send("Nothing to resume.")
  
+
+async def help(ctx):
+    help_message = (
+        "Here are the available commands:\n"
+        + "\n".join(f"{cmd}: {desc}" for cmd, desc in constants.HELP_COMMANDS.items())
+    )
+    await ctx.send(help_message)
  
  
  
