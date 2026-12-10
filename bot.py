@@ -13,16 +13,12 @@ load_dotenv()                              #loads .env files
 TOKEN =os.getenv("DISCORD_TOKEN")
 FFMPEG_BEFORE = "-reconnect 1 -reconnect_streamed 1 -reconnect_delay_max 5"
 FFMPEG_OPTIONS = "-vn"
-ytdl_opts = {
-    "format": "bestaudio[ext=m4a]/bestaudio/best",
-    "quiet": True,
-    "noplaylist": True,
-    "extractor_args": {
-        "youtube": {
-            "player_client": ["android", "web"]
-        }
-    },
-}
+ytdl_opts = {                                   # options handed to the yt_dlp downloader
+    "format": "bestaudio/best",                 # take the best audio stream, else the best combined stream
+    "quiet": True,                              # keep console output short (set False while debugging)
+    "noplaylist": True,                         # only grab a single video, never a whole playlist
+    "default_search": "ytsearch",               # treat plain text like "thinkin about you" as a YouTube search
+}                                               # no player_client override, so yt_dlp chooses working clients
  
 ytdl = yt_dlp.YoutubeDL(ytdl_opts)
  
